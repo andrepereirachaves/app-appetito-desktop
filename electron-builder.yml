@@ -1,0 +1,41 @@
+appId: br.com.appetito.desktop
+productName: Appetito
+copyright: Copyright © 2026 Appetito
+artifactName: Appetito-${version}-${os}-${arch}.${ext}
+directories:
+  output: dist
+  buildResources: assets
+files:
+  - src/**/*
+  - assets/icon.png
+  - package.json
+asar: true
+win:
+  icon: assets/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+linux:
+  icon: assets/icon.png
+  category: Office
+  maintainer: Appetito
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+mac:
+  icon: assets/icon.png
+  category: public.app-category.business
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
