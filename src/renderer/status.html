@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Appetito</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f6f3ee;
+        --card: #ffffff;
+        --text: #1f2421;
+        --muted: #5f6b63;
+        --border: #e2dcd2;
+        --accent: #c2412d;
+        --accent-strong: #a33220;
+        --focus: #1f6f5c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 32px 20px;
+        background: radial-gradient(circle at top, #fff8f1 0%, var(--bg) 55%);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      main {
+        width: 100%;
+        max-width: 560px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 22px;
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .brand-mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 24px;
+        font-weight: 800;
+        box-shadow: 0 8px 20px rgba(194, 65, 45, 0.25);
+      }
+      .card {
+        padding: 32px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--card);
+        box-shadow: 0 18px 45px rgba(31, 36, 33, 0.08);
+      }
+      .status-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        margin-bottom: 16px;
+        border-radius: 50%;
+        background: #fdece8;
+        color: var(--accent);
+        font-size: 24px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 26px;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      #status-reason {
+        margin-top: 12px;
+        font-weight: 600;
+        color: var(--accent-strong);
+      }
+      #status-reason:empty {
+        display: none;
+      }
+      #config-help {
+        margin-top: 22px;
+        padding: 18px;
+        border: 1px dashed var(--border);
+        border-radius: 14px;
+        background: #fbfaf8;
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.55;
+      }
+      #config-help code {
+        font-family: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+        font-size: 13px;
+      }
+      #config-help pre {
+        margin: 10px 0 12px;
+        padding: 12px 14px;
+        overflow-x: auto;
+        border-radius: 10px;
+        background: #1f2421;
+        color: #fff;
+      }
+      #config-help pre code {
+        color: #fff;
+      }
+      .config-path {
+        display: block;
+        margin: 8px 0 14px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #f1ede6;
+        color: var(--text);
+        word-break: break-all;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        margin-top: 24px;
+      }
+      button {
+        padding: 12px 22px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-strong);
+      }
+      button:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.65;
+        cursor: default;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      footer {
+        margin-top: 18px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      @media (max-width: 480px) {
+        .card {
+          padding: 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">A</span>Appetito</div>
+      <section class="card" aria-live="polite">
+        <div class="status-icon" aria-hidden="true">!</div>
+        <h1 id="status-title">Sem conexão com o painel</h1>
+        <p id="status-message">
+          Não foi possível acessar o painel do Appetito. Verifique a internet do restaurante ou se
+          o painel está no ar. Vamos tentar novamente automaticamente.
+        </p>
+        <p id="status-reason" role="status"></p>
+
+        <div id="config-help" hidden>
+          <p>Crie ou edite o arquivo de configuração local:</p>
+          <code id="config-path" class="config-path"></code>
+          <p>Com o seguinte conteúdo:</p>
+          <pre><code>{
+  "panelUrl": "https://endereco-do-painel"
+}</code></pre>
+          <p>
+            Em desenvolvimento (<code>npm run dev</code>), você também pode definir a variável de
+            ambiente <code>APPETITO_PANEL_URL</code>.
+          </p>
+        </div>
+
+        <div class="actions">
+          <button id="retry-button" type="button">Tentar novamente</button>
+          <span class="hint">O Appetito tenta reconectar sozinho.</span>
+        </div>
+      </section>
+      <footer><span id="app-version">Appetito</span> · painel em janela segura</footer>
+    </main>
+  </body>
+</html>

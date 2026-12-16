@@ -1,0 +1,25 @@
+{
+  "name": "app-appetito-desktop",
+  "productName": "Appetito",
+  "version": "0.1.0",
+  "description": "Casca desktop do Appetito: abre o painel web em uma janela Electron segura.",
+  "main": "src/main/main.js",
+  "private": true,
+  "author": "Appetito",
+  "license": "MIT",
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "build": "electron-builder --dir",
+    "dist": "electron-builder",
+    "test": "node --test test/config.test.js test/window-state.test.js test/app.e2e.test.js",
+    "test:unit": "node --test test/config.test.js test/window-state.test.js",
+    "test:e2e": "node --test test/app.e2e.test.js",
+    "audit": "npm audit"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.0"
+  }
+}
