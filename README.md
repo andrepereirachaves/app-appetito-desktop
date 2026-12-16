@@ -123,7 +123,7 @@ Deve ser substituído pelo ícone definitivo antes da distribuição.
 
 ## Testes e limitações
 
-Testado no Windows 11 com Node 26.15 e Electron 45.7:
+Testado no Windows 10 (build 19045) com Node 26.15, npm 11.21 e Electron 45.7:
 
 - `npm run test:unit`: 21 testes passando.
 - `npm run test:e2e`: 9 testes passando (abertura do painel, segurança,
