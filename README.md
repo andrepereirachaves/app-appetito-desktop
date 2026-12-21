@@ -104,19 +104,59 @@ chutada ou aberta.
 | `npm run dev` | Abre o Electron em desenvolvimento. |
 | `npm start` | Abre o Electron usando a configuração local. |
 | `npm run build` | Gera a pasta `dist/` sem instalador (`electron-builder --dir`). |
-| `npm run dist` | Gera instaladores; previsto para a OC-14. |
+| `npm run dist` | Gera instaladores da plataforma atual. |
+| `npm run dist:win` / `dist:linux` / `dist:mac` | Gera o instalador de uma plataforma (exige o sistema correspondente ou o CI). |
 | `npm run test` | Executa testes unitários e E2E. |
 | `npm run test:unit` | Testes de configuração e estado da janela. |
 | `npm run test:e2e` | Testes com Electron + Playwright. |
 | `npm run audit` | Executa `npm audit`. |
 
-## Instaladores e assinatura
+## Instaladores (OC-14) e assinatura
 
-`electron-builder.yml` já define `appId`, nome do produto e alvos Windows
-(NSIS x64), Linux (AppImage e deb x64) e macOS (dmg x64/arm64). Nesta tarefa
-não há geração de instalador nem assinatura de código: isso fica para as
-tarefas OC-14 (instaladores/CI) e OC-15 (assinatura). Nenhum certificado,
-senha ou chave é armazenado no repositório.
+`electron-builder.yml` define `appId`, nome do produto e alvos Windows
+(NSIS x64), Linux (AppImage e deb x64) e macOS (dmg x64/arm64).
+
+O workflow `.github/workflows/instaladores.yml` (GitHub Actions) gera os
+três instaladores do mesmo código, um job por sistema
+(`windows-latest`, `ubuntu-latest`, `macos-latest`), com Node fixado,
+`npm ci`, lint (quando existir) e testes unitários antes de empacotar.
+O E2E do Electron não roda no CI (exige interface gráfica); o workflow
+registra esse pulo como aviso no log, e o E2E continua obrigatório
+localmente antes do merge.
+
+Como disparar e baixar:
+
+1. Push na branch `feat/instaladores-ci-v2` dispara o workflow; também dá
+   para disparar manualmente em **Actions → Instaladores → Run workflow**
+   (`workflow_dispatch`).
+2. Ao final, baixe os artefatos da execução: `appetito-desktop-win-v<versão>`
+   (`.exe`), `appetito-desktop-linux-v<versão>` (`.AppImage` e `.deb`) e
+   `appetito-desktop-mac-v<versão>` (`.dmg`), cada instalador acompanhado do
+   seu arquivo `.sha256`. Se algum instalador não for gerado, o job falha.
+
+Conferir o checksum antes de instalar (o hash calculado precisa ser igual
+ao do arquivo `.sha256`):
+
+```powershell
+# Windows PowerShell
+Get-FileHash .\Appetito-<versão>-win-x64.exe -Algorithm SHA256
+Get-Content .\Appetito-<versão>-win-x64.exe.sha256
+```
+
+```bash
+# Linux / macOS
+sha256sum -c Appetito-<versão>-linux-x64.AppImage.sha256
+shasum -a 256 -c Appetito-<versão>-mac-arm64.dmg.sha256
+```
+
+**Sem assinatura por enquanto:** nenhum certificado, senha ou chave fica no
+repositório e estes instaladores saem **não assinados** (assinatura é a
+OC-15). Na primeira instalação o Windows mostra o alerta do SmartScreen e
+o macOS bloqueia pelo Gatekeeper; isso é esperado até haver assinatura e
+reputação. Depois de instalar, configure a URL do painel na primeira
+execução pelo `config.json` descrito em "Configuração local em produção"
+acima — sem configuração válida o app mostra a tela de configuração com o
+caminho exato do arquivo.
 
 O ícone em `assets/icon.png` é um **placeholder** 512×512 para esta etapa.
 Deve ser substituído pelo ícone definitivo antes da distribuição.
