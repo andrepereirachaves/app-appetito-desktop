@@ -14,7 +14,7 @@
     "build": "electron-builder --dir",
     "dist": "electron-builder",
     "test": "node --test test/config.test.js test/window-state.test.js test/app.e2e.test.js",
-    "test:unit": "node --test test/config.test.js test/window-state.test.js",
+    "test:unit": "node --test test/config.test.js test/window-state.test.js test/assinatura.test.js",
     "test:e2e": "node --test test/app.e2e.test.js",
     "audit": "npm audit",
     "dist:win": "electron-builder --win",
