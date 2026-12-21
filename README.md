@@ -2,8 +2,10 @@
 
 Casca desktop do Appetito. O aplicativo abre o painel web do restaurante em uma
 janela Electron segura; o login e todas as chamadas ao núcleo acontecem dentro
-do próprio painel, como no navegador. O desktop não conecta no Supabase, não
-guarda credenciais e não chama APIs de pagamento, fiscal ou iFood.
+do próprio painel, como no navegador. O desktop não conecta no Supabase e não
+chama APIs de pagamento ou fiscal. Desde a OC-08B, o processo principal também
+roda a integração iFood distribuída local descrita abaixo, com segredos
+somente no cofre do sistema operacional.
 
 ## Requisitos
 
@@ -75,13 +77,76 @@ chutada ou aberta.
   `webviewTag: false`.
 - Sem módulo `remote` e sem acesso a `fs`, `child_process`, `shell` ou
   `ipcRenderer` genérico pela página.
-- O preload expõe somente `getAppVersion()` e `retryConnection()`, tipados em
-  `src/types/appetito-desktop.d.ts`.
+- O preload expõe `getAppVersion()`, `retryConnection()` e os métodos
+  `ifood*` da tela local de status do iFood, tipados em
+  `src/types/appetito-desktop.d.ts`. O processo principal só aceita os
+  métodos `ifood*` vindos da página local `ifood-status.html`.
 - A janela só navega dentro da origem do painel configurado. Links para outra
   origem são abertos no navegador do sistema apenas quando usam `http` ou
   `https`; `window.open` segue a mesma regra e não cria janelas Electron.
 - Câmera, microfone, geolocalização, notificações e demais permissões do
   navegador são negadas por padrão.
+
+## iFood distribuído local (OC-08B)
+
+O desktop roda o modelo **distribuído** do iFood na máquina do restaurante
+(o modelo centralizado continua no núcleo). Módulos em `src/main/ifood-*.js`,
+compartilhados com o totem:
+
+- **Autorização oficial**: menu **Integrações > iFood** gera o `userCode`
+  para o responsável autorizar no Portal do Parceiro, recebe o
+  `authorizationCode` e troca por access/refresh token, renovando antes de
+  expirar. Refresh inválido pede reautorização com mensagem clara, sem
+  travar o aplicativo.
+- **Polling** de eventos da própria loja a cada 30 segundos com
+  acknowledgment (a máquina local não tem URL pública para webhook).
+  Evento repetido não duplica pedido nem ação.
+- **Anti-duplicação**: por loja, só um consumidor comanda as ações do
+  pedido iFood por vez, conforme o modo configurado no núcleo. Em modo
+  centralizado, este aplicativo só recebe/registra/mostra e recusa
+  confirmar/cancelar/pronto/despachar (conflito 409). Em modo local, comanda
+  com motivo oficial de cancelamento (motivo inválido: 422), respeitando o
+  estado do pedido e de forma idempotente.
+- **Fila local persistente** de sincronização com o núcleo
+  (`ifood-sync-queue.json` na pasta de dados): sem internet, o desktop
+  continua operando, avisa que está offline na tela de status e envia
+  depois, sem duplicar.
+- **Segredos só no cofre do sistema** (`safeStorage` do Electron, arquivo
+  `ifood-vault.json` apenas com texto cifrado): tokens do iFood, client
+  secret do aplicativo distribuído e token do núcleo nunca vão para arquivo
+  comum, log, painel ou núcleo. Se o cofre do sistema estiver indisponível,
+  a gravação é recusada.
+- **Tela de status** (menu Integrações > iFood): loja vinculada, modo,
+  autorização, último evento, último erro em linguagem simples, fila
+  pendente e botão de reautorizar.
+
+Configuração (nomes, sem valores no repositório; ver `.env.example`):
+`APPETITO_API_URL` (ou `apiUrl` no `config.json`), `IFOOD_MERCHANT_ID` (ou
+`ifoodMerchantId`), `IFOOD_DISTRIBUTED_CLIENT_ID` e
+`IFOOD_DISTRIBUTED_CLIENT_SECRET` — estas últimas, se presentes no ambiente,
+são importadas para o cofre; o caminho preferido é cadastrar pela tela de
+status, direto no cofre.
+
+### Contrato que falta no núcleo (pendência externa)
+
+Na data desta tarefa o backend **não** tem endpoint de sincronização local:
+`GET /internal/ifood/status` devolve o modo, mas não o `merchant_id`, e não
+há rota para receber eventos/ações do aplicativo local. O cliente local já
+está implementado contra este contrato proposto, e a fila segura os itens
+até ele existir (nada é enviado ao Supabase direto):
+
+- `GET /internal/ifood/local/context` → `{ merchant_id, order_mode }`
+- `POST /internal/ifood/local/events` com
+  `{ event_id, event_type, merchant_id, external_order_id, event, order? }`,
+  idempotente por `event_id`
+- `POST /internal/ifood/local/orders/{external_order_id}/actions/{action}`
+  com `{ reason_code? }`, idempotente por (restaurante, pedido, ação) e
+  409 se o modo não for local
+
+Também falta o núcleo emitir um token de acesso para o aplicativo local
+(hoje o token é cadastrado manualmente na tela de status e guardado no
+cofre). **Homologação do aplicativo distribuído no iFood é externa e segue
+pendente**: tudo aqui foi testado com mocks, sem rede nem credencial real.
 
 ## Experiência de uso
 

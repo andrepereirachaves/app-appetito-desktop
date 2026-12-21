@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const {
   app,
@@ -7,11 +8,14 @@ const {
   Menu,
   ipcMain,
   net,
+  safeStorage,
   screen,
   session,
   shell,
 } = require('electron');
 const { loadPanelConfig } = require('./config');
+const { createLocalIfoodService } = require('./ifood-bootstrap');
+const { ERROR_MESSAGES: IFOOD_ERROR_MESSAGES } = require('./ifood-service');
 const {
   MIN_WIDTH,
   MIN_HEIGHT,
@@ -23,6 +27,7 @@ const APP_NAME = 'Appetito';
 const CONFIG_FILE = 'config.json';
 const WINDOW_STATE_FILE = 'window-state.json';
 const STATUS_PAGE = path.join(__dirname, '..', 'renderer', 'status.html');
+const IFOOD_STATUS_PAGE = path.join(__dirname, '..', 'renderer', 'ifood-status.html');
 const PRELOAD_PATH = path.join(__dirname, '..', 'preload', 'preload.js');
 const ICON_PATH = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 const RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 30000, 60000];
@@ -39,6 +44,8 @@ let isShowingStatus = true;
 let retryTimer = null;
 let retryAttempt = 0;
 let boundsSaveTimer = null;
+let ifoodWindow = null;
+let ifoodService = null;
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -56,6 +63,7 @@ if (!gotSingleInstanceLock) {
     buildMenu();
     createMainWindow();
     connectToPanel();
+    startIfoodService();
   });
 
   app.on('activate', () => {
@@ -72,6 +80,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('before-quit', () => {
+    if (ifoodService) ifoodService.stop();
     clearRetryTimer();
     if (boundsSaveTimer) {
       clearTimeout(boundsSaveTimer);
@@ -106,6 +115,143 @@ function registerIpcHandlers() {
     if (!senderUrl.startsWith('file://')) return;
     connectToPanel();
   });
+  registerIfoodIpcHandlers();
+}
+
+// iFood distribuído local (OC-08B): polling/ações rodam no processo
+// principal; a tela local de status é a única origem aceita no IPC.
+function readLocalConfigData() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function startIfoodService() {
+  try {
+    const { service } = createLocalIfoodService({
+      userDataDir: app.getPath('userData'),
+      safeStorage,
+      env: process.env,
+      configData: readLocalConfigData(),
+    });
+    ifoodService = service;
+    ifoodService.start();
+  } catch {
+    // A integração iFood nunca impede o painel de abrir.
+    ifoodService = null;
+  }
+}
+
+function isIfoodStatusSender(event) {
+  if (!ifoodWindow || ifoodWindow.isDestroyed()) return false;
+  if (event.sender !== ifoodWindow.webContents) return false;
+  const senderUrl =
+    (event.senderFrame && typeof event.senderFrame.url === 'string' && event.senderFrame.url) ||
+    event.sender.getURL();
+  return senderUrl.startsWith('file://') && senderUrl.includes('ifood-status.html');
+}
+
+function ifoodResult(promise) {
+  return Promise.resolve(promise)
+    .then((value) => ({ ok: true, ...(value || {}) }))
+    .catch((error) => ({
+      ok: false,
+      code: (error && error.code) || 'ifood_error',
+      message:
+        (error && IFOOD_ERROR_MESSAGES[error.code]) ||
+        (error && error.message && !String(error.message).includes('_')
+          ? error.message
+          : 'Não foi possível concluir a operação do iFood. Verifique a conexão e tente de novo.'),
+    }));
+}
+
+function registerIfoodIpcHandlers() {
+  const guard = (event) => isIfoodStatusSender(event) && ifoodService;
+  ipcMain.handle('ifood:get-status', (event) => {
+    if (!guard(event)) return null;
+    return ifoodService.getStatus();
+  });
+  ipcMain.handle('ifood:start-authorization', (event) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodResult(ifoodService.startAuthorization());
+  });
+  ipcMain.handle('ifood:complete-authorization', (event, code) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodResult(ifoodService.completeAuthorization(code));
+  });
+  ipcMain.handle('ifood:save-credentials', (event, clientId, clientSecret) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodResult(
+      Promise.resolve().then(() => ifoodService.setAppCredentials(clientId, clientSecret)),
+    );
+  });
+  ipcMain.handle('ifood:save-nucleo-token', (event, token) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodResult(
+      Promise.resolve().then(() => {
+        ifoodService.setNucleoToken(token);
+        return ifoodService.refreshContext();
+      }),
+    );
+  });
+  ipcMain.handle('ifood:cancellation-reasons', (event, orderId) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodService
+      .cancellationReasons(orderId)
+      .then((reasons) => ({ ok: true, reasons }))
+      .catch((error) => ({ ok: false, code: error.code, message: error.message }));
+  });
+  ipcMain.handle('ifood:perform-action', (event, action, orderId, reasonCode) => {
+    if (!guard(event)) return { ok: false, message: 'Solicitação não autorizada.' };
+    return ifoodResult(ifoodService.performAction(action, orderId, { reasonCode }));
+  });
+}
+
+function openIfoodStatusWindow() {
+  if (ifoodWindow && !ifoodWindow.isDestroyed()) {
+    ifoodWindow.show();
+    ifoodWindow.focus();
+    return;
+  }
+  ifoodWindow = new BrowserWindow({
+    width: 720,
+    height: 860,
+    minWidth: 520,
+    minHeight: 560,
+    title: 'iFood — Appetito',
+    icon: ICON_PATH,
+    backgroundColor: '#f6f3ee',
+    webPreferences: {
+      preload: PRELOAD_PATH,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
+    },
+  });
+  ifoodWindow.setMenuBarVisibility(false);
+  ifoodWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalHttpUrl(url);
+    return { action: 'deny' };
+  });
+  ifoodWindow.webContents.on('will-navigate', (event, url) => {
+    if (!String(url).startsWith('file://')) {
+      event.preventDefault();
+      openExternalHttpUrl(url);
+    }
+  });
+  ifoodWindow.on('closed', () => {
+    ifoodWindow = null;
+  });
+  ifoodWindow.loadFile(IFOOD_STATUS_PAGE).catch(() => {});
 }
 
 function buildMenu() {
@@ -141,6 +287,16 @@ function buildMenu() {
       ],
     });
   }
+
+  template.push({
+    label: 'Integrações',
+    submenu: [
+      {
+        label: 'iFood (status e autorização)',
+        click: () => openIfoodStatusWindow(),
+      },
+    ],
+  });
 
   template.push({
     label: 'Visualizar',

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>iFood — Appetito</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f6f3ee;
+        --card: #ffffff;
+        --text: #1f2421;
+        --muted: #5f6b63;
+        --border: #e2dcd2;
+        --accent: #c2412d;
+        --accent-strong: #a33220;
+        --focus: #1f6f5c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 24px 20px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      main { max-width: 640px; margin: 0 auto; }
+      .card {
+        padding: 24px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--card);
+        margin-bottom: 16px;
+      }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      h2 { margin: 0 0 10px; font-size: 17px; }
+      p { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+      dl { display: grid; grid-template-columns: 170px 1fr; gap: 6px 12px; margin: 12px 0; font-size: 14px; }
+      dt { color: var(--muted); }
+      dd { margin: 0; font-weight: 600; word-break: break-all; }
+      label { display: block; margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
+      input, select {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        font: inherit;
+        font-size: 14px;
+      }
+      button {
+        margin-top: 14px;
+        padding: 11px 20px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary { background: #ece7dd; color: var(--text); }
+      button:disabled { opacity: 0.6; cursor: wait; }
+      button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      .code {
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+      .error { color: var(--accent-strong); font-weight: 600; }
+      .ok { color: var(--focus); font-weight: 600; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card" aria-live="polite">
+        <h1>Integração iFood (local)</h1>
+        <p>
+          Este aplicativo recebe os pedidos iFood da loja por polling a cada 30 segundos e
+          sincroniza com o núcleo do Appetito. Em modo centralizado, quem comanda os pedidos é o
+          núcleo; em modo local, é este aplicativo.
+        </p>
+        <dl>
+          <dt>Loja vinculada</dt>
+          <dd id="ifood-merchant">—</dd>
+          <dt>Modo</dt>
+          <dd id="ifood-mode">—</dd>
+          <dt>Autorização</dt>
+          <dd id="ifood-authorized">—</dd>
+          <dt>Último evento</dt>
+          <dd id="ifood-last-event">—</dd>
+          <dt>Fila de sincronização</dt>
+          <dd id="ifood-queue">—</dd>
+          <dt>Conexão</dt>
+          <dd id="ifood-connection">—</dd>
+        </dl>
+        <p id="ifood-last-error" class="error" role="alert"></p>
+        <button id="ifood-refresh" type="button" class="secondary">Atualizar status</button>
+      </section>
+
+      <section class="card">
+        <h2>Autorização da loja</h2>
+        <p>
+          Gere o código, informe-o no Portal do Parceiro do iFood (responsável da loja) e cole
+          aqui o código de autorização recebido. Tokens ficam só no cofre do sistema desta
+          máquina.
+        </p>
+        <button id="ifood-start-auth" type="button">Autorizar / reautorizar loja</button>
+        <div id="ifood-user-code-box" hidden>
+          <p>Código para o Portal do Parceiro:</p>
+          <p class="code" id="ifood-user-code"></p>
+          <p id="ifood-verification-url"></p>
+          <label for="ifood-auth-code">Código de autorização recebido no portal</label>
+          <input id="ifood-auth-code" type="text" autocomplete="off" />
+          <button id="ifood-complete-auth" type="button">Concluir autorização</button>
+        </div>
+        <p id="ifood-auth-message" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>Credenciais locais (cofre do sistema)</h2>
+        <p>
+          Client ID/Secret do aplicativo iFood distribuído e token de acesso ao núcleo. São
+          gravados cifrados pelo cofre do sistema operacional, nunca em arquivo comum.
+        </p>
+        <label for="ifood-client-id">Client ID do aplicativo distribuído</label>
+        <input id="ifood-client-id" type="text" autocomplete="off" />
+        <label for="ifood-client-secret">Client Secret do aplicativo distribuído</label>
+        <input id="ifood-client-secret" type="password" autocomplete="off" />
+        <button id="ifood-save-credentials" type="button" class="secondary">
+          Salvar credenciais no cofre
+        </button>
+        <label for="ifood-nucleo-token">Token de acesso ao núcleo Appetito</label>
+        <input id="ifood-nucleo-token" type="password" autocomplete="off" />
+        <button id="ifood-save-nucleo-token" type="button" class="secondary">
+          Salvar token do núcleo no cofre
+        </button>
+        <p id="ifood-credentials-message" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>Ações do pedido (somente modo local)</h2>
+        <p>
+          Confirmar, cancelar com motivo oficial, marcar pronto e despachar. Em modo
+          centralizado estas ações são recusadas aqui para não duplicar o comando do núcleo.
+        </p>
+        <label for="ifood-order-id">Identificador do pedido iFood</label>
+        <input id="ifood-order-id" type="text" autocomplete="off" />
+        <label for="ifood-action">Ação</label>
+        <select id="ifood-action">
+          <option value="confirm">Confirmar</option>
+          <option value="cancel">Cancelar</option>
+          <option value="ready">Marcar pronto</option>
+          <option value="dispatch">Despachar (entrega própria)</option>
+        </select>
+        <div id="ifood-reason-box" hidden>
+          <label for="ifood-reason">Motivo oficial de cancelamento</label>
+          <select id="ifood-reason"></select>
+          <button id="ifood-load-reasons" type="button" class="secondary">
+            Carregar motivos oficiais
+          </button>
+        </div>
+        <button id="ifood-run-action" type="button">Executar ação</button>
+        <p id="ifood-action-message" role="status"></p>
+      </section>
+    </main>
+  </body>
+</html>

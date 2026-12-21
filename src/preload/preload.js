@@ -5,6 +5,18 @@ const { contextBridge, ipcRenderer } = require('electron');
 const api = Object.freeze({
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   retryConnection: () => ipcRenderer.send('app:retry-connection'),
+  // iFood distribuído local (OC-08B): só a página local de status usa;
+  // o processo principal recusa chamadas de qualquer outra origem.
+  ifoodGetStatus: () => ipcRenderer.invoke('ifood:get-status'),
+  ifoodStartAuthorization: () => ipcRenderer.invoke('ifood:start-authorization'),
+  ifoodCompleteAuthorization: (code) => ipcRenderer.invoke('ifood:complete-authorization', code),
+  ifoodSaveCredentials: (clientId, clientSecret) =>
+    ipcRenderer.invoke('ifood:save-credentials', clientId, clientSecret),
+  ifoodSaveNucleoToken: (token) => ipcRenderer.invoke('ifood:save-nucleo-token', token),
+  ifoodCancellationReasons: (orderId) =>
+    ipcRenderer.invoke('ifood:cancellation-reasons', orderId),
+  ifoodPerformAction: (action, orderId, reasonCode) =>
+    ipcRenderer.invoke('ifood:perform-action', action, orderId, reasonCode),
 });
 
 // API minima e tipada (ver src/types/appetito-desktop.d.ts).
@@ -79,4 +91,156 @@ function setupStatusPage() {
   }
 }
 
-window.addEventListener('DOMContentLoaded', setupStatusPage);
+function setupIfoodPage() {
+  if (window.location.protocol !== 'file:') return;
+  const merchantEl = document.getElementById('ifood-merchant');
+  if (!merchantEl) return;
+  const byId = (id) => document.getElementById(id);
+
+  async function refreshStatus() {
+    try {
+      const status = await api.ifoodGetStatus();
+      if (!status) return;
+      merchantEl.textContent = status.merchantId || 'Não vinculada';
+      byId('ifood-mode').textContent = status.orderModeLabel || '—';
+      byId('ifood-authorized').textContent = status.authorized
+        ? 'Autorizada'
+        : 'Reautorização necessária';
+      byId('ifood-last-event').textContent = status.lastEventAt
+        ? new Date(status.lastEventAt).toLocaleString('pt-BR')
+        : 'Nenhum evento ainda';
+      byId('ifood-queue').textContent =
+        status.queuePending === 0
+          ? 'Vazia (tudo sincronizado)'
+          : `${status.queuePending} item(ns) aguardando o núcleo`;
+      byId('ifood-connection').textContent = status.offline
+        ? 'Offline (operando localmente)'
+        : 'Online';
+      byId('ifood-last-error').textContent = status.lastError || '';
+    } catch {
+      byId('ifood-last-error').textContent = 'Não foi possível ler o status do iFood.';
+    }
+  }
+
+  byId('ifood-refresh').addEventListener('click', refreshStatus);
+
+  byId('ifood-start-auth').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const message = byId('ifood-auth-message');
+    button.disabled = true;
+    message.textContent = '';
+    try {
+      const result = await api.ifoodStartAuthorization();
+      if (!result || !result.ok) throw new Error(result && result.message);
+      byId('ifood-user-code').textContent = result.userCode;
+      byId('ifood-verification-url').textContent = result.verificationUrlComplete
+        ? `Portal do Parceiro: ${result.verificationUrlComplete}`
+        : '';
+      byId('ifood-user-code-box').hidden = false;
+    } catch (error) {
+      message.textContent = error.message || 'Não foi possível gerar o código.';
+      message.className = 'error';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  byId('ifood-complete-auth').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const message = byId('ifood-auth-message');
+    button.disabled = true;
+    try {
+      const result = await api.ifoodCompleteAuthorization(byId('ifood-auth-code').value);
+      if (!result || !result.ok) throw new Error(result && result.message);
+      byId('ifood-auth-code').value = '';
+      byId('ifood-user-code-box').hidden = true;
+      message.textContent = 'Loja autorizada com sucesso.';
+      message.className = 'ok';
+      await refreshStatus();
+    } catch (error) {
+      message.textContent = error.message || 'Não foi possível concluir a autorização.';
+      message.className = 'error';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  byId('ifood-save-credentials').addEventListener('click', async () => {
+    const message = byId('ifood-credentials-message');
+    const result = await api.ifoodSaveCredentials(
+      byId('ifood-client-id').value,
+      byId('ifood-client-secret').value,
+    );
+    byId('ifood-client-secret').value = '';
+    message.textContent =
+      result && result.ok
+        ? 'Credenciais salvas no cofre do sistema.'
+        : (result && result.message) || 'Não foi possível salvar.';
+    message.className = result && result.ok ? 'ok' : 'error';
+  });
+
+  byId('ifood-save-nucleo-token').addEventListener('click', async () => {
+    const message = byId('ifood-credentials-message');
+    const result = await api.ifoodSaveNucleoToken(byId('ifood-nucleo-token').value);
+    byId('ifood-nucleo-token').value = '';
+    message.textContent =
+      result && result.ok
+        ? 'Token do núcleo salvo no cofre do sistema.'
+        : (result && result.message) || 'Não foi possível salvar.';
+    message.className = result && result.ok ? 'ok' : 'error';
+    await refreshStatus();
+  });
+
+  const actionSelect = byId('ifood-action');
+  actionSelect.addEventListener('change', () => {
+    byId('ifood-reason-box').hidden = actionSelect.value !== 'cancel';
+  });
+
+  byId('ifood-load-reasons').addEventListener('click', async () => {
+    const message = byId('ifood-action-message');
+    const result = await api.ifoodCancellationReasons(byId('ifood-order-id').value);
+    const select = byId('ifood-reason');
+    select.replaceChildren();
+    if (!result || !result.ok) {
+      message.textContent = (result && result.message) || 'Não foi possível carregar os motivos.';
+      message.className = 'error';
+      return;
+    }
+    for (const reason of result.reasons) {
+      const option = document.createElement('option');
+      option.value = String(reason.code || reason.id || '');
+      option.textContent = reason.description || option.value;
+      select.appendChild(option);
+    }
+  });
+
+  byId('ifood-run-action').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const message = byId('ifood-action-message');
+    button.disabled = true;
+    try {
+      const result = await api.ifoodPerformAction(
+        actionSelect.value,
+        byId('ifood-order-id').value,
+        byId('ifood-reason').value,
+      );
+      if (!result || !result.ok) throw new Error(result && result.message);
+      message.textContent =
+        result.status === 'already_done' ? 'Ação já realizada antes.' : 'Ação enviada ao iFood.';
+      message.className = 'ok';
+      await refreshStatus();
+    } catch (error) {
+      message.textContent = error.message || 'Não foi possível executar a ação.';
+      message.className = 'error';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  void refreshStatus();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  setupStatusPage();
+  setupIfoodPage();
+});
