@@ -203,7 +203,19 @@ test('abre o painel configurado por env, aplica seguranca e recarrega mantendo a
   assert.equal(rendererSecurity.requireType, 'undefined');
   assert.equal(rendererSecurity.processType, 'undefined');
   assert.equal(rendererSecurity.moduleType, 'undefined');
-  assert.deepEqual(rendererSecurity.apiKeys, ['getAppVersion', 'retryConnection']);
+  // OC-08B: metodos ifood* existem no preload, mas o processo principal so
+  // aceita chamadas vindas da pagina local ifood-status.html.
+  assert.deepEqual(rendererSecurity.apiKeys, [
+    'getAppVersion',
+    'ifoodCancellationReasons',
+    'ifoodCompleteAuthorization',
+    'ifoodGetStatus',
+    'ifoodPerformAction',
+    'ifoodSaveCredentials',
+    'ifoodSaveNucleoToken',
+    'ifoodStartAuthorization',
+    'retryConnection',
+  ]);
   assert.equal(rendererSecurity.frozen, true);
   assert.equal(rendererSecurity.version, pkg.version);
 
